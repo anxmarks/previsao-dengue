@@ -109,6 +109,14 @@ A média esconde uma exceção: em Porto Alegre, a maior série, o Prophet errou
 LightGBM com 4 semanas de antecedência em 2023 e 2025. Nos municípios menores e com 1 a 3
 semanas à frente, ele fica bem atrás.
 
+**Combinar os dois não compensou.** Testei médias ponderadas do LightGBM com o Prophet,
+escolhendo o peso só pelo backtest de 2023 e 2024. Ali, o melhor peso do Prophet foi 0%
+com 1 e 2 semanas de antecedência e 10% com 3 e 4 semanas, com ganho de cerca de 1 caso
+por semana. Em 2025, um peso de 40% a 50% teria reduzido o erro com 4 semanas de 100 para
+79 casos, mas esse peso só parece bom olhando a resposta: 2025 foi um ano em que o Prophet
+acertou em Porto Alegre. Com a regra honesta, o ganho (cerca de 2% em 2023–2024 e 6% em
+2025) não justificou colocar o Prophet na previsão semanal.
+
 **Nos picos, o modelo só ganha com 4 semanas de antecedência.** Nas 10% semanas com mais
 casos, o erro do LightGBM é maior que o do ingênuo de 1 a 3 semanas à frente (por exemplo,
 123 contra 112 casos com 1 semana) e menor com 4 semanas (260 contra 294). Ele ainda tende

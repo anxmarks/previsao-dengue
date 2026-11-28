@@ -6,3 +6,8 @@ sources:
     tables:
       - name: infodengue
         description: Resposta bruta da API alertcity do InfoDengue, recarregada inteira a cada extração.
+      - name: infodengue_snapshots
+        description: >
+          Todas as extrações semanais salvas em data/snapshots/, empilhadas. Uma linha por
+          município, semana epidemiológica e data de extração (extraido_em). Serve para
+          reconstruir o que se sabia em cada semana, já que a API só devolve a última revisão.

@@ -3,6 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "data" / "dengue.duckdb"
+# Uma cópia de cada extração semanal, versionada no git
+SNAPSHOT_DIR = ROOT / "data" / "snapshots"
 
 # Municípios do RS (código IBGE de 7 dígitos)
 MUNICIPIOS = {

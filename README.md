@@ -28,7 +28,13 @@ flowchart LR
 | Visualização | Streamlit | [app/streamlit_app.py](app/streamlit_app.py) |
 
 O banco DuckDB é recriado do zero a cada execução, porque o InfoDengue revisa as semanas
-recentes. O workflow publica no repositório só os arquivos Parquet que o app lê (`data/app/`).
+recentes. O workflow publica no repositório os arquivos Parquet que o app lê (`data/app/`)
+e um snapshot de cada extração (`data/snapshots/`, cerca de 220 KB por semana).
+
+A API do InfoDengue só devolve a versão mais recente de cada semana, sem histórico de
+revisões. Por isso cada extração fica guardada: empilhadas na tabela
+`bronze.infodengue_snapshots`, elas mostram o que se sabia em cada data. O arquivo começa
+em 28/11/2026; versões anteriores não podem ser recuperadas.
 
 > A versão atual do PySUS (2.x) não tem mais o módulo do InfoDengue, então a extração
 > chama a API `alertcity` diretamente, que é o que o PySUS fazia.
@@ -103,8 +109,8 @@ As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 ## Limitações e próximos passos
 
 - O treino usa o histórico já revisado; na previsão real, as features recentes vêm do
-  nowcast. Guardar cada extração semanal permitiria treinar com os dados como eles
-  estavam disponíveis na época.
+  nowcast. Os snapshots semanais (desde 28/11/2026) vão permitir avaliar o modelo com os
+  dados como eles estavam disponíveis na época, depois de alguns meses acumulados.
 - Subestima picos. Testar perda assimétrica ou pesos maiores para semanas de surto.
 - Comparar com o Prophet, como previsto no plano original.
 - Os intervalos de 80% ainda não foram calibrados no backtest (checar a cobertura real).

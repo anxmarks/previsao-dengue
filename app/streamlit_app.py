@@ -116,6 +116,18 @@ cm1.dataframe(tabela)
 cm2.markdown("**Erro nas semanas de pico (10% mais altas)**")
 cm2.dataframe(picos)
 
+cobertura = metricas[(metricas["modelo"] == "LightGBM")].copy()
+cobertura["periodo"] = cobertura["ano_alvo"].map(lambda a: "Total" if a == 0 else str(a))
+cobertura = cobertura.pivot(index="periodo", columns="horizonte", values="Cobertura 80%").mul(100).round(0)
+cobertura = cobertura.loc[sorted(cobertura.index, key=lambda p: (p == "Total", p))]
+cobertura.columns = [f"{h} sem." for h in cobertura.columns]
+st.markdown("**Cobertura do intervalo de 80%** (% das semanas em que o valor real ficou dentro; o ideal é 80%)")
+st.dataframe(cobertura.astype(int).astype(str) + "%")
+st.caption(
+    "Nos picos, o modelo ainda erra mais que repetir a semana atual nos horizontes de 1 a 3 semanas: "
+    "ele tende a prever a desaceleração cedo demais. Com 4 semanas de antecedência, passa a errar menos."
+)
+
 h = st.radio("Horizonte do backtest", [1, 2, 3, 4], index=3, horizontal=True,
              format_func=lambda x: f"{x} semana{'s' if x > 1 else ''} à frente")
 bt = backtest[(backtest["municipio"] == municipio) & (backtest["horizonte"] == h)
@@ -123,6 +135,11 @@ bt = backtest[(backtest["municipio"] == municipio) & (backtest["horizonte"] == h
 datas = historico[["geocode", "se", "data_inicio"]].rename(columns={"se": "se_alvo", "data_inicio": "data"})
 bt = bt.merge(datas, on=["geocode", "se_alvo"], how="left")
 fig_bt = go.Figure()
+fig_bt.add_trace(go.Scatter(
+    x=list(bt["data"]) + list(bt["data"])[::-1], y=list(bt["p90"]) + list(bt["p10"])[::-1],
+    fill="toself", fillcolor="rgba(235,104,52,0.18)", line=dict(width=0),
+    name="Intervalo 80%", hoverinfo="skip",
+))
 fig_bt.add_trace(go.Scatter(x=bt["data"], y=bt["real"], name="Real", mode="lines",
                             line=dict(color=COR_REAL, width=2),
                             hovertemplate="Real: %{y:.0f}<extra></extra>"))

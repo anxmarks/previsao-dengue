@@ -37,9 +37,13 @@ FEATURES = [
 # absoluto. Árvores não extrapolam: com alvo absoluto, um modelo treinado antes de 2024
 # nunca preveria uma epidemia maior que as já vistas. Com alvo relativo, ele só precisa
 # aprender "quanto cresce" a partir do nível atual.
+#
+# A previsão central é o quantil 0,6 do crescimento, e não a média ou a mediana. Voltar da
+# escala log puxa a previsão para baixo, e o modelo subestimava os picos. O 0,6 foi
+# escolhido olhando só o backtest de 2023 e 2024; 2025 ficou como teste intocado.
+QUANTIL_CENTRAL = 0.6
+
 PARAMS = dict(
-    objective="huber",
-    alpha=1.0,
     n_estimators=400,
     learning_rate=0.03,
     num_leaves=15,
@@ -90,10 +94,41 @@ def dados_horizonte(feats: pd.DataFrame, h: int) -> pd.DataFrame:
     return d
 
 
-def modelo(alpha: float | None = None) -> lgb.LGBMRegressor:
-    if alpha is None:
-        return lgb.LGBMRegressor(**PARAMS)
-    return lgb.LGBMRegressor(**{**PARAMS, "objective": "quantile", "alpha": alpha})
+def modelo(alpha: float) -> lgb.LGBMRegressor:
+    return lgb.LGBMRegressor(**PARAMS, objective="quantile", alpha=alpha)
+
+
+class Previsor:
+    """Previsão central e intervalo de 80% para um horizonte.
+
+    O intervalo vem de regressão quantílica (p10 e p90) com calibração conformal
+    assimétrica. Sem calibração, o intervalo cobria só 62% a 74% dos casos reais no
+    backtest, quase sempre errando para cima. A calibração mede, num período recente
+    que os modelos quantílicos não viram, quanto cada limite precisa ser alargado para
+    errar 10% de cada lado, e aplica esse ajuste aos modelos treinados com tudo.
+    """
+
+    def __init__(self, treino: pd.DataFrame, inicio_calibracao: int):
+        y = para_relativo(treino)
+        self.central = modelo(QUANTIL_CENTRAL).fit(treino[FEATURES], y)
+
+        base = treino[treino["se_alvo"] < inicio_calibracao]
+        cal = treino[treino["se_alvo"] >= inicio_calibracao]
+        y_base, y_cal = para_relativo(base), para_relativo(cal)
+        lo0 = modelo(0.1).fit(base[FEATURES], y_base).predict(cal[FEATURES])
+        hi0 = modelo(0.9).fit(base[FEATURES], y_base).predict(cal[FEATURES])
+        self.ajuste_lo = np.quantile(lo0 - y_cal, 0.9)
+        self.ajuste_hi = np.quantile(y_cal - hi0, 0.9)
+
+        self.p10 = modelo(0.1).fit(treino[FEATURES], y)
+        self.p90 = modelo(0.9).fit(treino[FEATURES], y)
+
+    def prever(self, d: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        x = d[FEATURES]
+        central = self.central.predict(x)
+        lo = np.minimum(self.p10.predict(x) - self.ajuste_lo, central)
+        hi = np.maximum(self.p90.predict(x) + self.ajuste_hi, central)
+        return para_absoluto(d, central), para_absoluto(d, lo), para_absoluto(d, hi)
 
 
 def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame) -> pd.DataFrame:
@@ -105,8 +140,9 @@ def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame) -> pd.DataFrame:
             teste = d[d["ano_alvo"] == ano].copy()
             if teste.empty:
                 continue
-            m = modelo().fit(treino[FEATURES], para_relativo(treino))
-            teste["LightGBM"] = para_absoluto(teste, m.predict(teste[FEATURES]))
+            # Calibra o intervalo no último ano antes do teste
+            p = Previsor(treino, inicio_calibracao=(ano - 1) * 100)
+            teste["LightGBM"], teste["p10"], teste["p90"] = p.prever(teste)
             teste["Ingênuo (repete a semana atual)"] = teste["casos_lag0"]
             teste = teste.merge(sazonal, left_on=["geocode", "se_alvo"], right_on=["geocode", "se"],
                                 how="left", suffixes=("", "_saz"))
@@ -117,9 +153,12 @@ def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame) -> pd.DataFrame:
     bt = pd.concat(linhas, ignore_index=True)
     modelos = ["LightGBM", "Ingênuo (repete a semana atual)", "Média sazonal"]
     bt = bt.melt(
-        id_vars=["geocode", "municipio", "horizonte", "se", "se_alvo", "ano_alvo", "alvo"],
+        id_vars=["geocode", "municipio", "horizonte", "se", "se_alvo", "ano_alvo", "alvo", "p10", "p90"],
         value_vars=modelos, var_name="modelo", value_name="previsto",
     )
+    # O intervalo só existe para o LightGBM
+    sem_intervalo = bt["modelo"] != "LightGBM"
+    bt.loc[sem_intervalo, ["p10", "p90"]] = np.nan
     bt["geocode"] = bt["geocode"].astype(int)
     return bt.rename(columns={"se": "se_origem", "alvo": "real"})
 
@@ -130,11 +169,15 @@ def metricas(bt: pd.DataFrame) -> pd.DataFrame:
     limiar = bt.groupby(["geocode", "ano_alvo"])["real"].transform(lambda x: x.quantile(0.9))
     bt["pico"] = bt["real"] >= limiar
     bt["erro_abs"] = (bt["real"] - bt["previsto"]).abs()
+    bt["dentro"] = (bt["real"] >= bt["p10"]) & (bt["real"] <= bt["p90"])
 
     def resumo(g: pd.DataFrame) -> pd.Series:
+        tem_intervalo = g["p10"].notna().any()
         return pd.Series({
             "MAE": g["erro_abs"].mean(),
             "MAE nos picos": g.loc[g["pico"], "erro_abs"].mean(),
+            "Viés nos picos": (g.loc[g["pico"], "previsto"] - g.loc[g["pico"], "real"]).mean(),
+            "Cobertura 80%": g["dentro"].mean() if tem_intervalo else np.nan,
             "n": len(g),
         })
 
@@ -150,27 +193,20 @@ def treinar_final_e_prever(feats: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
     previsoes, importancias = [], []
     for h in range(1, HORIZONTE + 1):
         d = dados_horizonte(feats, h)
-        y = para_relativo(d)
-        m = modelo().fit(d[FEATURES], y)
-        p10 = modelo(0.1).fit(d[FEATURES], y)
-        p90 = modelo(0.9).fit(d[FEATURES], y)
+        # Calibra o intervalo nas últimas 52 semanas com alvo conhecido
+        inicio_cal = np.sort(d["se_alvo"].unique())[-52]
+        p = Previsor(d, inicio_calibracao=inicio_cal)
 
         prev = origem[["geocode", "municipio", "se", "data_inicio"]].copy()
         prev["horizonte"] = h
         prev["data_alvo"] = pd.to_datetime(prev["data_inicio"]) + pd.to_timedelta(7 * h, unit="D")
-        central = para_absoluto(origem, m.predict(origem[FEATURES]))
-        prev["previsao"] = central
-        # Garante intervalo coerente mesmo se os quantis se cruzarem
-        lo = para_absoluto(origem, p10.predict(origem[FEATURES]))
-        hi = para_absoluto(origem, p90.predict(origem[FEATURES]))
-        prev["p10"] = np.clip(np.minimum(np.minimum(lo, hi), central), 0, None)
-        prev["p90"] = np.maximum(np.maximum(lo, hi), central)
+        prev["previsao"], prev["p10"], prev["p90"] = p.prever(origem)
         previsoes.append(prev)
 
         # SHAP (TreeSHAP nativo do LightGBM): peso médio de cada feature, últimos 2 anos.
         # Está na escala do alvo (crescimento em log).
         recente = d[d["ano_alvo"] >= d["ano_alvo"].max() - 1]
-        contrib = m.predict(recente[FEATURES], pred_contrib=True)[:, :-1]
+        contrib = p.central.predict(recente[FEATURES], pred_contrib=True)[:, :-1]
         importancias.append(pd.DataFrame({
             "horizonte": h,
             "feature": FEATURES,
@@ -213,9 +249,14 @@ def main() -> None:
         "importancia": imp,
     })
 
-    geral = met[met["ano_alvo"] == 0].pivot(index="horizonte", columns="modelo", values="MAE").round(1)
-    print("MAE no backtest (2023-2025), por horizonte:")
-    print(geral.to_string())
+    geral = met[met["ano_alvo"] == 0]
+    for col in ["MAE", "MAE nos picos"]:
+        print(f"{col} no backtest (2023-2025), por horizonte:")
+        print(geral.pivot(index="horizonte", columns="modelo", values=col).round(1).to_string())
+        print()
+    lgbm = met[met["modelo"] == "LightGBM"]
+    print("Cobertura do intervalo de 80% (LightGBM), por ano e horizonte:")
+    print((lgbm.pivot(index="ano_alvo", columns="horizonte", values="Cobertura 80%") * 100).round(1).to_string())
     print()
     print(prev[["municipio", "horizonte", "data_alvo", "previsao", "p10", "p90"]].round(1).to_string(index=False))
 

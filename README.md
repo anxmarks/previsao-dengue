@@ -70,7 +70,16 @@ como alvo, o LightGBM perdia para o baseline ingênuo: árvores não extrapolam,
 epidemias de 2024 e 2025 foram maiores que tudo o que havia no treino. Prevendo o
 crescimento relativo, o modelo só precisa aprender *quanto* a curva sobe ou desce.
 
-Intervalos de 80% vêm de dois modelos de regressão quantílica (p10 e p90).
+**A previsão central é o quantil 0,6 do crescimento.** Voltar da escala log para casos
+puxa a previsão para baixo, e o modelo subestimava os picos. Testei pesos maiores para
+semanas com muitos casos, perda L2 com correção de retransformação e quantis de 0,5 a 0,7.
+O quantil 0,6 foi escolhido olhando só o backtest de 2023 e 2024. Em 2025, que ficou de
+fora da escolha, ele reduziu o erro em 3 dos 4 horizontes (no de 4 semanas, empatou).
+
+**Intervalo de 80% com calibração conformal.** Dois modelos quantílicos (p10 e p90) dão o
+intervalo bruto. Sem calibração, ele cobria só 62% a 74% dos casos reais, quase sempre
+errando para cima. A calibração mede, no último ano antes do período previsto, quanto
+cada limite precisa ser alargado para errar 10% de cada lado.
 
 ## Resultados
 
@@ -81,17 +90,20 @@ Erro médio absoluto (casos por semana), média dos 5 municípios, execução de
 
 | Horizonte | Ingênuo (repete a semana atual) | Média sazonal | **LightGBM** |
 |---|---|---|---|
-| 1 semana | 45,7 | 174,0 | **39,4** |
-| 2 semanas | 76,0 | 174,0 | **58,0** |
-| 3 semanas | 105,9 | 174,0 | **76,1** |
-| 4 semanas | 137,8 | 174,0 | **84,9** |
+| 1 semana | 45,7 | 174,0 | **38,2** |
+| 2 semanas | 76,0 | 174,0 | **56,2** |
+| 3 semanas | 105,9 | 174,0 | **74,5** |
+| 4 semanas | 137,8 | 174,0 | **76,7** |
 
-O ganho cresce com o horizonte: em 4 semanas, o erro é 38% menor que o do baseline ingênuo.
+O ganho cresce com o horizonte: em 4 semanas, o erro é 44% menor que o do baseline ingênuo.
 
-**Mas nos picos o modelo ainda perde.** Nas 10% semanas com mais casos, o erro do
-LightGBM é maior que o do ingênuo em todos os horizontes (321 contra 294 casos em
-4 semanas). Ele tende a prever que a curva vai desacelerar antes da hora. Para uma
-secretaria de saúde, esse é justamente o erro mais caro.
+**Nos picos, o modelo só ganha com 4 semanas de antecedência.** Nas 10% semanas com mais
+casos, o erro do LightGBM é maior que o do ingênuo de 1 a 3 semanas à frente (por exemplo,
+123 contra 112 casos com 1 semana) e menor com 4 semanas (260 contra 294). Ele ainda tende
+a prever a desaceleração cedo demais. Para uma secretaria de saúde, esse é o erro mais caro.
+
+**Cobertura do intervalo de 80%:** 82% a 85% no total, conforme o horizonte. Em 2024, o
+ano da epidemia mais fora do padrão até então, caiu para 73% a 79%.
 
 As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 
@@ -111,6 +123,9 @@ As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 - O treino usa o histórico já revisado; na previsão real, as features recentes vêm do
   nowcast. Os snapshots semanais (desde 28/11/2026) vão permitir avaliar o modelo com os
   dados como eles estavam disponíveis na época, depois de alguns meses acumulados.
-- Subestima picos. Testar perda assimétrica ou pesos maiores para semanas de surto.
+- Ainda subestima picos de 1 a 3 semanas à frente. Próximas ideias: features de aceleração
+  (crescimento da semana contra o da semana anterior) ou um modelo separado para fase
+  de subida.
 - Comparar com o Prophet, como previsto no plano original.
-- Os intervalos de 80% ainda não foram calibrados no backtest (checar a cobertura real).
+- A calibração do intervalo usa só o último ano; em anos muito atípicos, como 2024, a
+  cobertura fica abaixo de 80%.

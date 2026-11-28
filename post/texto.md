@@ -6,7 +6,7 @@ Imagens: `previsto_vs_real.png` (principal) e `comparacao_modelos.png` (segunda 
 
 Montei um sistema que prevê casos de dengue 4 semanas antes, rodando sozinho toda semana, com custo zero.
 
-Em 2025, Porto Alegre teve 6.260 casos na semana do pico. Quatro semanas antes, o modelo previu 6.765.
+Em 2025, Porto Alegre teve 6.260 casos na semana do pico. Quatro semanas antes, o modelo previu 6.053.
 
 Mas a lição mais útil veio de quando ele dava errado.
 
@@ -16,7 +16,9 @@ Mas a lição mais útil veio de quando ele dava errado.
 
 🔹 O Prophet, talvez o modelo de séries temporais mais conhecido, também perdeu para "repetir esta semana" nos horizontes de 1 a 3 semanas. Dengue cresce em surtos, e o que mais importa é a velocidade da curva agora.
 
-O que ainda não está bom: na subida dos surtos, a previsão chega atrasada. Dar ao modelo a aceleração da curva e o Rt calculado pelo InfoDengue reduziu esse atraso, mas não o eliminou. É o erro mais caro para quem precisa se preparar, e continua sendo o problema que mais quero resolver.
+🔹 Nos picos, o modelo perdia para "repetir esta semana": a maioria das semanas do histórico é calma, e ele aprendia sobretudo com elas. Dar peso 3 às semanas de subida no treino resolveu isso: com 3 semanas de antecedência, o erro nos picos caiu de 252 para 172 casos, contra 211 do palpite simples.
+
+O que ainda não está bom: mesmo assim, a previsão fica abaixo do real nos picos. É o erro mais caro para quem precisa se preparar, e continua sendo o problema que mais quero resolver.
 
 Por trás:
 • Dados do InfoDengue, para 5 municípios do RS desde 2015

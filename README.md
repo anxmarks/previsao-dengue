@@ -94,6 +94,15 @@ cinco combinações, só pelo backtest de 2023 e 2024. Em 2025, que ficou de for
 o erro geral caiu nos 4 horizontes (com 3 semanas, de 101 para 90 casos). O atraso
 diminuiu, mas não sumiu: nas semanas de subida, a previsão ainda fica abaixo do real.
 
+**Peso maior para as semanas de subida.** A maioria das semanas do histórico é calma, e o
+modelo aprendia sobretudo com elas. No treino do modelo central, as semanas em que os
+casos sobem até o alvo passaram a pesar 3 vezes mais. Testei pesos de 2 a 5, pesos
+proporcionais ao crescimento e ao nível de casos, e quantis centrais de 0,5 a 0,7. Escolhi
+só pelo backtest de 2023 e 2024, e conferi com 5 sementes aleatórias, porque a variação
+entre sementes era do mesmo tamanho de algumas diferenças. O intervalo continua treinado
+sem peso. O preço é pequeno no erro geral (com 1 semana, de 37,6 para 39,0 casos) e o
+ganho nos picos é grande (veja abaixo).
+
 ## Resultados
 
 Backtest com janela expansível: para cada ano de teste (2023, 2024 e 2025), o modelo é
@@ -103,10 +112,10 @@ Erro médio absoluto (casos por semana), média dos 5 municípios, execução de
 
 | Horizonte | Ingênuo (repete a semana atual) | Média sazonal | Prophet | **LightGBM** |
 |---|---|---|---|---|
-| 1 semana | 45,7 | 174,0 | 94,7 | **37,6** |
-| 2 semanas | 76,0 | 174,0 | 102,4 | **50,8** |
-| 3 semanas | 105,9 | 174,0 | 108,5 | **71,0** |
-| 4 semanas | 137,8 | 174,0 | 113,1 | **71,9** |
+| 1 semana | 45,7 | 174,0 | 94,7 | **39,0** |
+| 2 semanas | 76,0 | 174,0 | 102,4 | **51,7** |
+| 3 semanas | 105,9 | 174,0 | 108,5 | **65,0** |
+| 4 semanas | 137,8 | 174,0 | 113,1 | **72,0** |
 
 O ganho cresce com o horizonte: em 4 semanas, o erro é 48% menor que o do baseline ingênuo.
 
@@ -129,10 +138,13 @@ por semana. Em 2025, um peso de 40% a 50% teria reduzido o erro com 4 semanas de
 acertou em Porto Alegre. Com a regra honesta, o ganho (cerca de 2% em 2023–2024 e 6% em
 2025) não justificou colocar o Prophet na previsão semanal.
 
-**Nos picos, o modelo só ganha com 4 semanas de antecedência.** Nas 10% semanas com mais
-casos, o erro do LightGBM é maior que o do ingênuo de 1 a 3 semanas à frente (por exemplo,
-117 contra 112 casos com 1 semana) e menor com 4 semanas (216 contra 294). Ele ainda tende
-a prever a desaceleração cedo demais. Para uma secretaria de saúde, esse é o erro mais caro.
+**Nos picos, o modelo ganha do ingênuo nos 4 horizontes.** Nas 10% semanas com mais casos
+de cada município e ano, o erro do LightGBM é de 99, 140, 172 e 215 casos (1 a 4 semanas),
+contra 112, 154, 211 e 294 do ingênuo. Antes do peso nas semanas de subida, ele perdia de 1
+a 3 semanas à frente (por exemplo, 252 contra 211 com 3 semanas). Duas ressalvas: em 2023,
+com 3 e 4 semanas, ele ainda perde para o ingênuo nos picos; e continua subestimando
+(em média, 85 casos abaixo do real nos picos com 3 semanas). Para uma secretaria de saúde,
+esse é o erro mais caro.
 
 **Cobertura do intervalo de 80%:** 83% a 84% no total, conforme o horizonte. Em 2024, o
 ano da epidemia mais fora do padrão até então, caiu para 75% a 77%.
@@ -167,7 +179,7 @@ começou na semana de 15/11/2026.
 - O treino usa o histórico já revisado; na previsão real, as features recentes vêm do
   nowcast. Os snapshots semanais (desde 28/11/2026) vão permitir avaliar o modelo com os
   dados como eles estavam disponíveis na época, depois de alguns meses acumulados.
-- Ainda subestima picos de 1 a 3 semanas à frente, mesmo com as features de aceleração.
+- Ainda subestima os picos, embora agora erre menos que o baseline ingênuo neles.
   Próxima ideia: um modelo separado para a fase de subida.
 - A calibração do intervalo usa só o último ano; em anos muito atípicos, como 2024, a
   cobertura fica abaixo de 80%.

@@ -49,6 +49,13 @@ FEATURES = [
 # escolhido olhando só o backtest de 2023 e 2024; 2025 ficou como teste intocado.
 QUANTIL_CENTRAL = 0.6
 
+# No treino do modelo central, semanas em que os casos subiram até o alvo pesam 3 vezes
+# mais. Sem isso o modelo aprende sobretudo com as semanas calmas, que são a maioria, e
+# chega atrasado nas subidas: nos picos ele perdia para o baseline ingênuo. O peso 3 foi
+# escolhido no backtest de 2023 e 2024, conferido com 5 sementes aleatórias; 2025 ficou
+# como teste. O intervalo (p10/p90) é treinado sem peso.
+PESO_SUBIDA = 3.0
+
 PARAMS = dict(
     n_estimators=400,
     learning_rate=0.03,
@@ -109,6 +116,11 @@ def modelo(alpha: float) -> lgb.LGBMRegressor:
     return lgb.LGBMRegressor(**PARAMS, objective="quantile", alpha=alpha)
 
 
+def peso_treino(d: pd.DataFrame) -> np.ndarray:
+    """Peso maior para as semanas cujo alvo é maior que o nível atual (fase de subida)."""
+    return np.where(d["alvo"] > d["casos_lag0"], PESO_SUBIDA, 1.0)
+
+
 class Previsor:
     """Previsão central e intervalo de 80% para um horizonte.
 
@@ -121,7 +133,7 @@ class Previsor:
 
     def __init__(self, treino: pd.DataFrame, inicio_calibracao: int):
         y = para_relativo(treino)
-        self.central = modelo(QUANTIL_CENTRAL).fit(treino[FEATURES], y)
+        self.central = modelo(QUANTIL_CENTRAL).fit(treino[FEATURES], y, sample_weight=peso_treino(treino))
 
         base = treino[treino["se_alvo"] < inicio_calibracao]
         cal = treino[treino["se_alvo"] >= inicio_calibracao]

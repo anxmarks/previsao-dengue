@@ -1,0 +1,108 @@
+# Previsão de casos de dengue no RS
+
+Quantos casos de dengue um município terá nas próximas 4 semanas? Este projeto responde
+isso para cinco municípios do Rio Grande do Sul (Porto Alegre, Caxias do Sul, Pelotas,
+Santa Maria e Canoas), com um pipeline que roda sozinho toda semana e custo zero.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    A[API InfoDengue] -->|pipeline/extract.py| B[(DuckDB<br/>bronze)]
+    B -->|dbt| C[(prata<br/>stg_infodengue)]
+    C -->|dbt| D[(ouro<br/>fct_features)]
+    D -->|pipeline/train.py| E[(previsao<br/>backtest, métricas, previsões)]
+    E -->|Parquet em data/app| F[App Streamlit]
+    G[GitHub Actions<br/>toda quarta] -.-> A
+```
+
+| Etapa | Ferramenta | Onde |
+|---|---|---|
+| Extração | Python + API do InfoDengue | [pipeline/extract.py](pipeline/extract.py) |
+| Armazenamento | DuckDB (bronze, prata, ouro) | `data/dengue.duckdb` (gerado, fora do git) |
+| Transformação e testes | dbt Core | [dbt/](dbt/) |
+| Modelagem | LightGBM | [pipeline/train.py](pipeline/train.py) |
+| Agendamento | GitHub Actions | [.github/workflows/pipeline.yml](.github/workflows/pipeline.yml) |
+| Visualização | Streamlit | [app/streamlit_app.py](app/streamlit_app.py) |
+
+O banco DuckDB é recriado do zero a cada execução, porque o InfoDengue revisa as semanas
+recentes. O workflow publica no repositório só os arquivos Parquet que o app lê (`data/app/`).
+
+> A versão atual do PySUS (2.x) não tem mais o módulo do InfoDengue, então a extração
+> chama a API `alertcity` diretamente, que é o que o PySUS fazia.
+
+## Como rodar
+
+Requer Python 3.13 (o dbt ainda não suporta 3.14).
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\pip install -r requirements.txt
+.\.venv\Scripts\python -m pipeline.extract
+.\.venv\Scripts\dbt build --project-dir dbt --profiles-dir dbt
+.\.venv\Scripts\python -m pipeline.train
+.\.venv\Scripts\streamlit run app/streamlit_app.py
+```
+
+## Modelo
+
+Um modelo LightGBM **direto** por horizonte (1, 2, 3 e 4 semanas). Cada linha da tabela
+ouro é uma semana de origem *t*, com features que usam só dados até *t*:
+
+- **Casos:** níveis em *t*, *t-1*, *t-3* e *t-7*, médias móveis de 4 e 8 semanas
+  e razões em log (tendência)
+- **Clima defasado:** temperatura e umidade de 0 a 6 semanas antes de *t*, ou seja,
+  de 1 a 10 semanas antes da semana prevista
+- **Sazonalidade:** semana epidemiológica em seno e cosseno
+- **Ano anterior:** média dos casos nas mesmas semanas um ano antes
+
+**O alvo é o crescimento, não o número de casos.** O modelo prevê
+`log(1 + casos em t+h) − log(1 + casos em t)`. Na primeira versão, com o número absoluto
+como alvo, o LightGBM perdia para o baseline ingênuo: árvores não extrapolam, e as
+epidemias de 2024 e 2025 foram maiores que tudo o que havia no treino. Prevendo o
+crescimento relativo, o modelo só precisa aprender *quanto* a curva sobe ou desce.
+
+Intervalos de 80% vêm de dois modelos de regressão quantílica (p10 e p90).
+
+## Resultados
+
+Backtest com janela expansível: para cada ano de teste (2023, 2024 e 2025), o modelo é
+treinado só com semanas cujo alvo é anterior a esse ano. Nunca split aleatório.
+
+Erro médio absoluto (casos por semana), média dos 5 municípios, execução de 28/11/2026:
+
+| Horizonte | Ingênuo (repete a semana atual) | Média sazonal | **LightGBM** |
+|---|---|---|---|
+| 1 semana | 45,7 | 174,0 | **39,4** |
+| 2 semanas | 76,0 | 174,0 | **58,0** |
+| 3 semanas | 105,9 | 174,0 | **76,1** |
+| 4 semanas | 137,8 | 174,0 | **84,9** |
+
+O ganho cresce com o horizonte: em 4 semanas, o erro é 38% menor que o do baseline ingênuo.
+
+**Mas nos picos o modelo ainda perde.** Nas 10% semanas com mais casos, o erro do
+LightGBM é maior que o do ingênuo em todos os horizontes (321 contra 294 casos em
+4 semanas). Ele tende a prever que a curva vai desacelerar antes da hora. Para uma
+secretaria de saúde, esse é justamente o erro mais caro.
+
+As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
+
+## Armadilhas tratadas
+
+- **Atraso de notificação.** As semanas mais recentes chegam subnotificadas e são
+  revisadas depois. As features usam `casos_est` (o nowcast do InfoDengue), e o alvo
+  usa `casos` já revisado.
+- **Vazamento de dados.** Nenhuma feature usa a semana prevista: tudo é calculado até a
+  semana de origem, e os alvos vêm de `lead()` no dbt. Um teste do dbt garante que as
+  semanas são contínuas, porque os lags dependem da posição das linhas.
+- **Anos atípicos.** 2024 e 2025 tiveram epidemias muito acima do histórico no RS
+  (56 mil e 71 mil casos notificados nos 5 municípios, contra 22 mil em 2023).
+
+## Limitações e próximos passos
+
+- O treino usa o histórico já revisado; na previsão real, as features recentes vêm do
+  nowcast. Guardar cada extração semanal permitiria treinar com os dados como eles
+  estavam disponíveis na época.
+- Subestima picos. Testar perda assimétrica ou pesos maiores para semanas de surto.
+- Comparar com o Prophet, como previsto no plano original.
+- Os intervalos de 80% ainda não foram calibrados no backtest (checar a cobertura real).

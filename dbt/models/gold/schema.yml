@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: fct_features
+    description: >
+      Features e alvos para previsão direta de 1 a 4 semanas. Uma linha por município e
+      semana de origem. As features usam apenas dados até a semana de origem.
+    columns:
+      - name: id_origem
+        tests: [unique, not_null]
+      - name: casos_lag0
+        tests: [not_null]
+      - name: semana_sin
+        tests: [not_null]

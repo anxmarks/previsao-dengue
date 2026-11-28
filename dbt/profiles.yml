@@ -1,0 +1,8 @@
+previsao_dengue:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Caminho relativo à raiz do repositório (rode o dbt a partir dela)
+      path: "{{ env_var('DENGUE_DB', 'data/dengue.duckdb') }}"
+      threads: 4

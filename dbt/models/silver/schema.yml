@@ -1,0 +1,21 @@
+version: 2
+
+models:
+  - name: stg_infodengue
+    description: Série semanal limpa do InfoDengue (uma linha por município e semana epidemiológica).
+    columns:
+      - name: geocode
+        tests: [not_null]
+      - name: se
+        tests: [not_null]
+      - name: data_inicio
+        tests: [not_null]
+      - name: casos
+        tests: [not_null]
+      - name: casos_est
+        tests: [not_null]
+      - name: nivel_alerta
+        tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]

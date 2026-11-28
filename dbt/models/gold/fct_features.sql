@@ -1,0 +1,66 @@
+-- Camada ouro: uma linha por município e semana de ORIGEM t (a última semana observada).
+-- Todas as features usam só informação disponível até t, e os alvos são os casos
+-- de t+1 a t+4. Assim, cada horizonte é um modelo direto e não há vazamento.
+--
+-- Atraso de notificação: as features de casos usam casos_est (o nowcast do InfoDengue),
+-- que corrige a subnotificação das semanas recentes. Os alvos usam casos, que nas
+-- semanas antigas já está revisado.
+
+{% set horizonte = 4 %}
+
+with base as (
+    select * from {{ ref('stg_infodengue') }}
+),
+
+janelas as (
+    select
+        geocode,
+        municipio,
+        se,
+        ano_epi,
+        semana_epi,
+        data_inicio,
+        populacao,
+        casos,
+        casos_est,
+
+        -- Lags de casos (lag0 = semana de origem)
+        casos_est                                                    as casos_lag0,
+        lag(casos_est, 1) over w                                     as casos_lag1,
+        lag(casos_est, 3) over w                                     as casos_lag3,
+        lag(casos_est, 7) over w                                     as casos_lag7,
+        avg(casos_est) over (w rows between 3 preceding and current row) as casos_media4,
+        avg(casos_est) over (w rows between 7 preceding and current row) as casos_media8,
+        casos_est - lag(casos_est, 1) over w                         as casos_variacao1,
+
+        -- Clima defasado: o efeito do mosquito sobre os casos leva semanas
+        tempmed                                                      as tempmed_lag0,
+        lag(tempmed, 2) over w                                       as tempmed_lag2,
+        lag(tempmed, 4) over w                                       as tempmed_lag4,
+        lag(tempmed, 6) over w                                       as tempmed_lag6,
+        avg(tempmin) over (w rows between 7 preceding and current row) as tempmin_media8,
+        umidmed                                                      as umidmed_lag0,
+        lag(umidmed, 2) over w                                       as umidmed_lag2,
+        lag(umidmed, 4) over w                                       as umidmed_lag4,
+        lag(umidmed, 6) over w                                       as umidmed_lag6,
+
+        -- Ano anterior: média das 4 semanas que, um ano antes, correspondem ao horizonte
+        avg(casos) over (w rows between 51 preceding and 48 preceding) as casos_ano_anterior,
+
+        -- Sazonalidade
+        sin(2 * pi() * semana_epi / 52.18)                           as semana_sin,
+        cos(2 * pi() * semana_epi / 52.18)                           as semana_cos,
+
+        -- Alvos
+        {% for h in range(1, horizonte + 1) %}
+        lead(casos, {{ h }}) over w                                  as alvo_h{{ h }},
+        lead(se, {{ h }}) over w                                     as se_alvo_h{{ h }}{{ "," if not loop.last }}
+        {% endfor %}
+    from base
+    window w as (partition by geocode order by se)
+)
+
+select
+    *,
+    geocode::varchar || '-' || se::varchar as id_origem
+from janelas

@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: bronze
+    tables:
+      - name: infodengue
+        description: Resposta bruta da API alertcity do InfoDengue, recarregada inteira a cada extração.

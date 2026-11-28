@@ -1,0 +1,19 @@
+name: previsao_dengue
+version: "1.0.0"
+config-version: 2
+profile: previsao_dengue
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  previsao_dengue:
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      +materialized: table

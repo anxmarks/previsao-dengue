@@ -19,8 +19,15 @@ st.set_page_config(page_title="Previsão de dengue no RS", layout="wide")
 
 
 @st.cache_data
+def _ler(caminho: Path, modificado_em: float) -> pd.DataFrame:
+    # modificado_em entra na chave do cache: quando o workflow semanal (ou um deploy)
+    # atualiza o arquivo, o cache antigo deixa de valer.
+    return pd.read_parquet(caminho)
+
+
 def carregar(nome: str) -> pd.DataFrame:
-    return pd.read_parquet(DADOS / f"{nome}.parquet")
+    caminho = DADOS / f"{nome}.parquet"
+    return _ler(caminho, caminho.stat().st_mtime)
 
 
 historico = carregar("historico")

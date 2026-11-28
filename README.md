@@ -85,8 +85,17 @@ fora da escolha, ele reduziu o erro em 3 dos 4 horizontes (no de 4 semanas, empa
 
 **Intervalo de 80% com calibração conformal.** Dois modelos quantílicos (p10 e p90) dão o
 intervalo bruto. Sem calibração, ele cobria só 62% a 74% dos casos reais, quase sempre
-errando para cima. A calibração mede, no último ano antes do período previsto, quanto
-cada limite precisa ser alargado para errar 10% de cada lado.
+errando para cima. A calibração mede, nas últimas 104 semanas com o valor real já
+conhecido, quanto cada limite precisa ser alargado para errar 10% de cada lado.
+
+Com uma janela de 52 semanas, a cobertura caía para 75% a 77% em 2024, um ano muito
+diferente do anterior. Testei janelas fixas de 2 e 3 anos e móveis de 26, 52 e 104 semanas,
+além de ajustes separados para semanas de subida, escolhendo só pelo backtest de 2023 e
+2024. As janelas de 2 anos, fixa ou móvel, e a de 3 anos ficaram próximas. Escolhi a móvel
+de 104 semanas porque é o que acontece em produção: o modelo é retreinado toda semana e
+calibrado nas semanas mais recentes. Por isso, o backtest também recalibra a cada semana
+de origem, usando só os valores reais que já teriam chegado naquela semana (um teste
+automático confere isso).
 
 **Aceleração e Rt contra o atraso na subida.** A previsão chegava atrasada quando um surto
 começava. As features de aceleração e os indicadores do InfoDengue foram escolhidos, entre
@@ -146,8 +155,10 @@ com 3 e 4 semanas, ele ainda perde para o ingênuo nos picos; e continua subesti
 (em média, 85 casos abaixo do real nos picos com 3 semanas). Para uma secretaria de saúde,
 esse é o erro mais caro.
 
-**Cobertura do intervalo de 80%:** 83% a 84% no total, conforme o horizonte. Em 2024, o
-ano da epidemia mais fora do padrão até então, caiu para 75% a 77%.
+**Cobertura do intervalo de 80%:** 82% a 84% no total, conforme o horizonte, e de 79% a
+87% em cada ano. Em 2024, o ano da epidemia mais fora do padrão até então, ficou entre 79%
+e 81%. Em 2025, que não entrou na escolha da janela, ficou entre 82% e 86%. A janela de 52
+semanas dava 75% a 77% em 2024.
 
 As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 
@@ -181,5 +192,6 @@ começou na semana de 15/11/2026.
   dados como eles estavam disponíveis na época, depois de alguns meses acumulados.
 - Ainda subestima os picos, embora agora erre menos que o baseline ingênuo neles.
   Próxima ideia: um modelo separado para a fase de subida.
-- A calibração do intervalo usa só o último ano; em anos muito atípicos, como 2024, a
-  cobertura fica abaixo de 80%.
+- O intervalo erra um pouco para o lado largo (até 87% de cobertura em alguns anos e
+  horizontes). Um ano ainda mais diferente dos dois anteriores pode voltar a ficar abaixo
+  de 80%.

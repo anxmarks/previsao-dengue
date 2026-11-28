@@ -57,3 +57,22 @@ def test_previsor_calibracao_alarga_ou_estreita_de_forma_finita(feats_sinteticas
     treino = feats_sinteticas[feats_sinteticas["ano_alvo"] < 2023]
     p = Previsor(treino, inicio_calibracao=202200)
     assert np.isfinite(p.ajuste_lo) and np.isfinite(p.ajuste_hi)
+
+
+def test_calibracao_movel_nao_usa_alvos_futuros(feats_sinteticas):
+    treino = feats_sinteticas[feats_sinteticas["ano_alvo"] < 2023]
+    teste = feats_sinteticas[feats_sinteticas["ano_alvo"] == 2023]
+    p = Previsor(treino, inicio_calibracao=202100)
+    _, lo, hi = p.prever_com_calibracao_movel(teste)
+
+    # Muda os casos reais das semanas depois da 202326: previsões feitas até ela não mudam
+    alterado = teste.copy()
+    futuro = alterado["se_alvo"] > 202326
+    alterado.loc[futuro, "alvo"] = alterado.loc[futuro, "alvo"] * 50
+    _, lo2, hi2 = p.prever_com_calibracao_movel(alterado)
+
+    ate = (teste["se"] <= 202326).to_numpy()
+    np.testing.assert_allclose(lo[ate], lo2[ate])
+    np.testing.assert_allclose(hi[ate], hi2[ate])
+    # e as previsões depois dela mudam (o teste não é vazio)
+    assert not np.allclose(hi[~ate], hi2[~ate])

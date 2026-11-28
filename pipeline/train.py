@@ -56,6 +56,11 @@ QUANTIL_CENTRAL = 0.6
 # como teste. O intervalo (p10/p90) é treinado sem peso.
 PESO_SUBIDA = 3.0
 
+# Semanas usadas para calibrar o intervalo de 80%. Com 52, a cobertura caía para 75% em
+# 2024, um ano bem diferente do anterior. Com 104, a calibração vê mais de um tipo de ano.
+# Escolhido no backtest de 2023 e 2024 (contra 52 semanas e janelas fixas de 2 e 3 anos).
+JANELA_CALIBRACAO = 104
+
 PARAMS = dict(
     n_estimators=400,
     learning_rate=0.03,
@@ -137,21 +142,52 @@ class Previsor:
 
         base = treino[treino["se_alvo"] < inicio_calibracao]
         cal = treino[treino["se_alvo"] >= inicio_calibracao]
-        y_base, y_cal = para_relativo(base), para_relativo(cal)
+        y_base, y_cal = para_relativo(base), para_relativo(cal).to_numpy()
         lo0 = modelo(0.1).fit(base[FEATURES], y_base).predict(cal[FEATURES])
         hi0 = modelo(0.9).fit(base[FEATURES], y_base).predict(cal[FEATURES])
-        self.ajuste_lo = np.quantile(lo0 - y_cal, 0.9)
-        self.ajuste_hi = np.quantile(y_cal - hi0, 0.9)
+        # Resíduos de calibração: quanto o limite de baixo passou do real e o real passou
+        # do limite de cima, por semana-alvo
+        self.residuos = pd.DataFrame({"se_alvo": cal["se_alvo"].to_numpy(),
+                                      "lo": lo0 - y_cal, "hi": y_cal - hi0})
+        self.ajuste_lo = np.quantile(self.residuos["lo"], 0.9)
+        self.ajuste_hi = np.quantile(self.residuos["hi"], 0.9)
 
         self.p10 = modelo(0.1).fit(treino[FEATURES], y)
         self.p90 = modelo(0.9).fit(treino[FEATURES], y)
 
-    def prever(self, d: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def prever(self, d: pd.DataFrame, ajuste_lo=None, ajuste_hi=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         x = d[FEATURES]
+        a_lo = self.ajuste_lo if ajuste_lo is None else ajuste_lo
+        a_hi = self.ajuste_hi if ajuste_hi is None else ajuste_hi
         central = self.central.predict(x)
-        lo = np.minimum(self.p10.predict(x) - self.ajuste_lo, central)
-        hi = np.maximum(self.p90.predict(x) + self.ajuste_hi, central)
+        lo = np.minimum(self.p10.predict(x) - a_lo, central)
+        hi = np.maximum(self.p90.predict(x) + a_hi, central)
         return para_absoluto(d, central), para_absoluto(d, lo), para_absoluto(d, hi)
+
+    def prever_com_calibracao_movel(self, d: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Previsão do backtest, recalibrando o intervalo a cada semana de origem.
+
+        Reproduz a produção, onde o modelo é retreinado toda semana e calibrado nas últimas
+        JANELA_CALIBRACAO semanas: para prever a partir da semana t, usa os resíduos das
+        semanas-alvo já conhecidas em t, inclusive as do próprio ano de teste.
+        """
+        x = d[FEATURES]
+        y = para_relativo(d).to_numpy()
+        residuos = pd.concat([self.residuos, pd.DataFrame({
+            "se_alvo": d["se_alvo"].to_numpy(),
+            "lo": self.p10.predict(x) - y,
+            "hi": y - self.p90.predict(x),
+        })], ignore_index=True)
+        semanas = np.sort(residuos["se_alvo"].unique())
+        origens = d["se"].to_numpy()
+        a_lo, a_hi = np.empty(len(d)), np.empty(len(d))
+        for origem in np.unique(origens):
+            conhecidas = semanas[semanas <= origem][-JANELA_CALIBRACAO:]
+            r = residuos[residuos["se_alvo"].isin(conhecidas)]
+            linhas = origens == origem
+            a_lo[linhas] = np.quantile(r["lo"], 0.9)
+            a_hi[linhas] = np.quantile(r["hi"], 0.9)
+        return self.prever(d, a_lo, a_hi)
 
 
 def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame, serie: pd.DataFrame) -> pd.DataFrame:
@@ -163,9 +199,9 @@ def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame, serie: pd.DataFrame) ->
             teste = d[d["ano_alvo"] == ano].copy()
             if teste.empty:
                 continue
-            # Calibra o intervalo no último ano antes do teste
-            p = Previsor(treino, inicio_calibracao=(ano - 1) * 100)
-            teste["LightGBM"], teste["p10"], teste["p90"] = p.prever(teste)
+            # Calibração começa com os 2 anos antes do teste e avança semana a semana
+            p = Previsor(treino, inicio_calibracao=(ano - 2) * 100)
+            teste["LightGBM"], teste["p10"], teste["p90"] = p.prever_com_calibracao_movel(teste)
             teste["Ingênuo (repete a semana atual)"] = teste["casos_lag0"]
             teste = teste.merge(sazonal, left_on=["geocode", "se_alvo"], right_on=["geocode", "se"],
                                 how="left", suffixes=("", "_saz"))
@@ -224,8 +260,8 @@ def treinar_final_e_prever(feats: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
     previsoes, importancias = [], []
     for h in range(1, HORIZONTE + 1):
         d = dados_horizonte(feats, h)
-        # Calibra o intervalo nas últimas 52 semanas com alvo conhecido
-        inicio_cal = np.sort(d["se_alvo"].unique())[-52]
+        # Calibra o intervalo nas últimas semanas com alvo conhecido
+        inicio_cal = np.sort(d["se_alvo"].unique())[-JANELA_CALIBRACAO]
         p = Previsor(d, inicio_calibracao=inicio_cal)
 
         prev = origem[["geocode", "municipio", "se", "data_inicio"]].copy()

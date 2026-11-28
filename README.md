@@ -23,7 +23,7 @@ flowchart LR
 | Extração | Python + API do InfoDengue | [pipeline/extract.py](pipeline/extract.py) |
 | Armazenamento | DuckDB (bronze, prata, ouro) | `data/dengue.duckdb` (gerado, fora do git) |
 | Transformação e testes | dbt Core | [dbt/](dbt/) |
-| Modelagem | LightGBM | [pipeline/train.py](pipeline/train.py) |
+| Modelagem | LightGBM, com Prophet como comparação | [pipeline/train.py](pipeline/train.py), [pipeline/prophet_modelo.py](pipeline/prophet_modelo.py) |
 | Agendamento | GitHub Actions | [.github/workflows/pipeline.yml](.github/workflows/pipeline.yml) |
 | Visualização | Streamlit | [app/streamlit_app.py](app/streamlit_app.py) |
 
@@ -41,7 +41,8 @@ em 28/11/2026; versões anteriores não podem ser recuperadas.
 
 ## Como rodar
 
-Requer Python 3.13 (o dbt ainda não suporta 3.14).
+Requer Python 3.13 (o dbt ainda não suporta 3.14). O backtest do Prophet reajusta o
+modelo 800 vezes e leva cerca de 4 minutos.
 
 ```powershell
 py -3.13 -m venv .venv
@@ -88,14 +89,21 @@ treinado só com semanas cujo alvo é anterior a esse ano. Nunca split aleatóri
 
 Erro médio absoluto (casos por semana), média dos 5 municípios, execução de 28/11/2026:
 
-| Horizonte | Ingênuo (repete a semana atual) | Média sazonal | **LightGBM** |
-|---|---|---|---|
-| 1 semana | 45,7 | 174,0 | **38,2** |
-| 2 semanas | 76,0 | 174,0 | **56,2** |
-| 3 semanas | 105,9 | 174,0 | **74,5** |
-| 4 semanas | 137,8 | 174,0 | **76,7** |
+| Horizonte | Ingênuo (repete a semana atual) | Média sazonal | Prophet | **LightGBM** |
+|---|---|---|---|---|
+| 1 semana | 45,7 | 174,0 | 94,7 | **38,2** |
+| 2 semanas | 76,0 | 174,0 | 102,4 | **56,2** |
+| 3 semanas | 105,9 | 174,0 | 108,5 | **74,5** |
+| 4 semanas | 137,8 | 174,0 | 113,1 | **76,7** |
 
 O ganho cresce com o horizonte: em 4 semanas, o erro é 44% menor que o do baseline ingênuo.
+
+**O Prophet perde até para "repetir a semana atual"** de 1 a 3 semanas à frente, e erra
+mais que o dobro do LightGBM com 1 semana. Ele modela tendência e sazonalidade suaves, mas
+a dengue cresce e cai em surtos: o que mais importa para prever a próxima semana é o nível
+e a velocidade da curva agora, que o LightGBM recebe como features. O Prophet foi
+reajustado a cada semana, como o LightGBM, e com a tendência mais flexível que testei
+(`changepoint_prior_scale=5`); com o valor padrão, ele errava de 30% a 45% mais.
 
 **Nos picos, o modelo só ganha com 4 semanas de antecedência.** Nas 10% semanas com mais
 casos, o erro do LightGBM é maior que o do ingênuo de 1 a 3 semanas à frente (por exemplo,
@@ -126,6 +134,5 @@ As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 - Ainda subestima picos de 1 a 3 semanas à frente. Próximas ideias: features de aceleração
   (crescimento da semana contra o da semana anterior) ou um modelo separado para fase
   de subida.
-- Comparar com o Prophet, como previsto no plano original.
 - A calibração do intervalo usa só o último ano; em anos muito atípicos, como 2024, a
   cobertura fica abaixo de 80%.

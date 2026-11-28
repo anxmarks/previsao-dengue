@@ -109,7 +109,9 @@ with st.expander("Tabela da previsão"):
 st.header("O modelo é melhor que um palpite simples?")
 st.write(
     "Backtest com janela expansível: para prever cada ano de 2023 a 2025, o modelo só foi treinado com "
-    "semanas anteriores. Os baselines são *repetir a semana atual* e a *média da mesma semana nos anos anteriores*."
+    "semanas anteriores. Os baselines são *repetir a semana atual* e a *média da mesma semana nos anos anteriores*. "
+    "O *Prophet* entra como comparação: um modelo de série temporal popular, que usa só a tendência e a "
+    "sazonalidade dos casos, reajustado a cada semana como o LightGBM."
 )
 
 geral = metricas[metricas["ano_alvo"] == 0]

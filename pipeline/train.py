@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline.config import DB_PATH, HORIZONTE, ROOT
+from pipeline.prophet_modelo import backtest_prophet
 
 APP_DIR = ROOT / "data" / "app"
 ANOS_TESTE = [2023, 2024, 2025]
@@ -131,7 +132,7 @@ class Previsor:
         return para_absoluto(d, central), para_absoluto(d, lo), para_absoluto(d, hi)
 
 
-def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame) -> pd.DataFrame:
+def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame, serie: pd.DataFrame) -> pd.DataFrame:
     linhas = []
     for h in range(1, HORIZONTE + 1):
         d = dados_horizonte(feats, h)
@@ -160,7 +161,15 @@ def backtest(feats: pd.DataFrame, sazonal: pd.DataFrame) -> pd.DataFrame:
     sem_intervalo = bt["modelo"] != "LightGBM"
     bt.loc[sem_intervalo, ["p10", "p90"]] = np.nan
     bt["geocode"] = bt["geocode"].astype(int)
-    return bt.rename(columns={"se": "se_origem", "alvo": "real"})
+    bt = bt.rename(columns={"se": "se_origem", "alvo": "real"})
+
+    # Prophet nas mesmas linhas (mesmas origens, horizontes e alvos) do LightGBM
+    prophet = backtest_prophet(serie, ANOS_TESTE)
+    base = bt[bt["modelo"] == "LightGBM"].drop(columns=["previsto", "modelo"])
+    base[["p10", "p90"]] = np.nan
+    prophet = base.merge(prophet, on=["geocode", "se_origem", "horizonte"], how="inner")
+    prophet["modelo"] = "Prophet"
+    return pd.concat([bt, prophet[bt.columns]], ignore_index=True)
 
 
 def metricas(bt: pd.DataFrame) -> pd.DataFrame:
@@ -234,7 +243,7 @@ def main() -> None:
     feats, serie = carregar()
     sazonal = media_sazonal(serie)
 
-    bt = backtest(feats, sazonal)
+    bt = backtest(feats, sazonal, serie)
     met = metricas(bt)
     prev, imp = treinar_final_e_prever(feats)
 

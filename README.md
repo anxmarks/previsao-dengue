@@ -105,6 +105,10 @@ e a velocidade da curva agora, que o LightGBM recebe como features. O Prophet fo
 reajustado a cada semana, como o LightGBM, e com a tendência mais flexível que testei
 (`changepoint_prior_scale=5`); com o valor padrão, ele errava de 30% a 45% mais.
 
+A média esconde uma exceção: em Porto Alegre, a maior série, o Prophet errou menos que o
+LightGBM com 4 semanas de antecedência em 2023 e 2025. Nos municípios menores e com 1 a 3
+semanas à frente, ele fica bem atrás.
+
 **Nos picos, o modelo só ganha com 4 semanas de antecedência.** Nas 10% semanas com mais
 casos, o erro do LightGBM é maior que o do ingênuo de 1 a 3 semanas à frente (por exemplo,
 123 contra 112 casos com 1 semana) e menor com 4 semanas (260 contra 294). Ele ainda tende

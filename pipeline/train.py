@@ -16,6 +16,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from pipeline import acompanhamento
 from pipeline.config import DB_PATH, HORIZONTE, ROOT
 from pipeline.prophet_modelo import backtest_prophet
 
@@ -246,6 +247,8 @@ def main() -> None:
     bt = backtest(feats, sazonal, serie)
     met = metricas(bt)
     prev, imp = treinar_final_e_prever(feats)
+    acompanhamento.registrar(prev)
+    acomp = acompanhamento.avaliar(serie)
 
     historico = serie[["geocode", "municipio", "se", "data_inicio", "casos", "casos_est",
                        "casos_est_min", "casos_est_max", "nivel_alerta", "tempmed", "umidmed"]]
@@ -256,6 +259,7 @@ def main() -> None:
         "metricas": met,
         "previsoes": prev,
         "importancia": imp,
+        "acompanhamento": acomp,
     })
 
     geral = met[met["ano_alvo"] == 0]

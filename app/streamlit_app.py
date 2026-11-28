@@ -27,6 +27,8 @@ def _ler(caminho: Path, modificado_em: float) -> pd.DataFrame:
 
 def carregar(nome: str) -> pd.DataFrame:
     caminho = DADOS / f"{nome}.parquet"
+    if not caminho.exists():
+        return pd.DataFrame()
     return _ler(caminho, caminho.stat().st_mtime)
 
 
@@ -35,6 +37,7 @@ previsoes = carregar("previsoes")
 backtest = carregar("backtest")
 metricas = carregar("metricas")
 importancia = carregar("importancia")
+acompanhamento = carregar("acompanhamento")
 
 st.title("Previsão de casos de dengue no RS")
 st.caption(
@@ -104,6 +107,48 @@ with st.expander("Tabela da previsão"):
     tab = prev[["horizonte", "data_alvo", "previsao", "p10", "p90"]].copy()
     tab.columns = ["Semanas à frente", "Semana que começa em", "Previsão", "p10", "p90"]
     st.dataframe(tab.round(0), hide_index=True)
+
+# ---- Previsões em tempo real -------------------------------------------------------
+st.header("Previsões feitas em tempo real")
+st.write(
+    "Toda semana, a previsão publicada fica registrada e nunca é alterada. Quando a semana prevista "
+    "chega, ela é comparada com os casos reais. Diferente do backtest, aqui o modelo não teve "
+    "como ser ajustado depois de saber a resposta."
+)
+DEFINITIVO = 4  # semanas depois do alvo para considerar o número de casos estável
+if acompanhamento.empty:
+    st.info("O registro das previsões ainda não começou.")
+else:
+    acomp = acompanhamento.copy()
+    acomp["data_origem"] = pd.to_datetime(acomp["data_origem"])
+    avaliadas = acomp[acomp["real"].notna()]
+    inicio = acomp["data_origem"].min()
+    n_semanas = acomp["se_origem"].nunique()
+    if avaliadas.empty:
+        primeira = acomp["data_alvo"].min()
+        st.info(
+            f"Registro iniciado com a semana de {inicio:%d/%m/%Y} ({n_semanas} semana(s) registrada(s)). "
+            f"A primeira comparação com os casos reais aparece quando chegarem os dados da semana de "
+            f"{primeira:%d/%m/%Y}."
+        )
+    else:
+        estaveis = avaliadas[avaliadas["semanas_desde_alvo"] >= DEFINITIVO]
+        a1, a2, a3 = st.columns(3)
+        a1.metric("Semanas registradas", n_semanas, help=f"Desde {inicio:%d/%m/%Y}.")
+        a2.metric("Previsões já comparadas", len(avaliadas),
+                  help=f"{len(estaveis)} delas com números já estáveis ({DEFINITIVO}+ semanas depois).")
+        a3.metric("Real dentro do intervalo de 80%", f"{avaliadas['dentro_intervalo'].astype(bool).mean():.0%}")
+        tab = avaliadas[avaliadas["municipio"] == municipio].sort_values(["data_alvo", "horizonte"], ascending=[False, True])
+        tab = pd.DataFrame({
+            "Previsão feita em": tab["data_origem"].dt.strftime("%d/%m/%Y"),
+            "Semanas à frente": tab["horizonte"],
+            "Semana prevista": tab["data_alvo"].dt.strftime("%d/%m/%Y"),
+            "Previsto": tab["previsao"].round(0),
+            "Intervalo 80%": tab["p10"].round(0).astype(int).astype(str) + " a " + tab["p90"].round(0).astype(int).astype(str),
+            "Real": tab["real"].astype(int),
+            "Número estável?": tab["semanas_desde_alvo"].ge(DEFINITIVO).map({True: "sim", False: "ainda pode subir"}),
+        })
+        st.dataframe(tab, hide_index=True)
 
 # ---- Desempenho do modelo --------------------------------------------------------
 st.header("O modelo é melhor que um palpite simples?")

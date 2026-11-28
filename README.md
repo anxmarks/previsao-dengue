@@ -119,6 +119,15 @@ ano da epidemia mais fora do padrão até então, caiu para 73% a 79%.
 
 As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 
+### Previsões em tempo real
+
+O backtest é recalculado a cada versão do modelo, então sempre pode, sem querer, refletir
+ajustes feitos depois de ver o resultado. Por isso cada previsão semanal publicada também
+fica registrada em `data/previsoes_historico/`, um arquivo por semana, com o commit do
+código que a gerou. Um arquivo já registrado nunca é sobrescrito, mesmo que o modelo mude.
+Quando a semana prevista chega, o app compara a previsão com os casos reais. O registro
+começou na semana de 15/11/2026.
+
 ## Armadilhas tratadas
 
 - **Atraso de notificação.** As semanas mais recentes chegam subnotificadas e são

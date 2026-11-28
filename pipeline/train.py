@@ -33,6 +33,10 @@ FEATURES = [
     "semana_sin", "semana_cos",
     # Razões em escala log: descrevem a tendência sem depender do tamanho da epidemia
     "log_razao_lag1", "log_razao_media8", "log_razao_ano_anterior",
+    # Aceleração: a curva está crescendo mais rápido ou mais devagar que antes?
+    "aceleracao1", "crescimento4", "aceleracao4", "semanas_alta",
+    # Indicadores do InfoDengue e nível relativo à população
+    "rt", "rt_media4", "prob_rt_maior_1", "nivel_alerta", "incidencia_100k",
 ]
 
 # O alvo é o crescimento em log, log1p(casos em t+h) - log1p(casos em t), e não o número
@@ -67,6 +71,11 @@ def carregar() -> tuple[pd.DataFrame, pd.DataFrame]:
     feats["log_razao_lag1"] = nivel - np.log1p(feats["casos_lag1"])
     feats["log_razao_media8"] = nivel - np.log1p(feats["casos_media8"])
     feats["log_razao_ano_anterior"] = nivel - np.log1p(feats["casos_ano_anterior"])
+    l1, l2 = np.log1p(feats["casos_lag1"]), np.log1p(feats["casos_lag2"])
+    l4, l8 = np.log1p(feats["casos_lag4"]), np.log1p(feats["casos_lag8"])
+    feats["aceleracao1"] = (nivel - l1) - (l1 - l2)
+    feats["crescimento4"] = (nivel - l4) / 4
+    feats["aceleracao4"] = feats["crescimento4"] - (l4 - l8) / 4
     return feats, serie
 
 

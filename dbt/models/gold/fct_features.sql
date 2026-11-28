@@ -9,7 +9,26 @@
 {% set horizonte = 4 %}
 
 with base as (
-    select * from {{ ref('stg_infodengue') }}
+    select
+        *,
+        -- Semana em alta: estimativa maior que a da semana anterior
+        coalesce(casos_est > lag(casos_est) over (partition by geocode order by se), false) as em_alta
+    from {{ ref('stg_infodengue') }}
+),
+
+-- Cada semana sem alta abre um novo trecho; dentro do trecho, as altas são contadas
+trechos as (
+    select
+        *,
+        sum(case when em_alta then 0 else 1 end) over (partition by geocode order by se) as trecho
+    from base
+),
+
+base_alta as (
+    select
+        *,
+        sum(em_alta::integer) over (partition by geocode, trecho order by se) as semanas_alta
+    from trechos
 ),
 
 janelas as (
@@ -32,6 +51,17 @@ janelas as (
         avg(casos_est) over (w rows between 3 preceding and current row) as casos_media4,
         avg(casos_est) over (w rows between 7 preceding and current row) as casos_media8,
         casos_est - lag(casos_est, 1) over w                         as casos_variacao1,
+        lag(casos_est, 2) over w                                     as casos_lag2,
+        lag(casos_est, 4) over w                                     as casos_lag4,
+        lag(casos_est, 8) over w                                     as casos_lag8,
+        semanas_alta,
+        casos_est / populacao * 100000                               as incidencia_100k,
+
+        -- Indicadores do próprio InfoDengue na semana de origem
+        rt,
+        avg(rt) over (w rows between 3 preceding and current row)    as rt_media4,
+        prob_rt_maior_1,
+        nivel_alerta,
 
         -- Clima defasado: o efeito do mosquito sobre os casos leva semanas
         tempmed                                                      as tempmed_lag0,
@@ -56,7 +86,7 @@ janelas as (
         lead(casos, {{ h }}) over w                                  as alvo_h{{ h }},
         lead(se, {{ h }}) over w                                     as se_alvo_h{{ h }}{{ "," if not loop.last }}
         {% endfor %}
-    from base
+    from base_alta
     window w as (partition by geocode order by se)
 )
 

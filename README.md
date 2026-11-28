@@ -64,6 +64,10 @@ ouro é uma semana de origem *t*, com features que usam só dados até *t*:
   de 1 a 10 semanas antes da semana prevista
 - **Sazonalidade:** semana epidemiológica em seno e cosseno
 - **Ano anterior:** média dos casos nas mesmas semanas um ano antes
+- **Aceleração:** o crescimento desta semana contra o da anterior, o crescimento médio das
+  últimas 4 semanas contra o das 4 anteriores, e quantas semanas seguidas a curva sobe
+- **Indicadores do InfoDengue:** Rt (número de reprodução), sua média de 4 semanas, a
+  probabilidade de Rt > 1, o nível de alerta e a incidência por 100 mil habitantes
 
 **O alvo é o crescimento, não o número de casos.** O modelo prevê
 `log(1 + casos em t+h) − log(1 + casos em t)`. Na primeira versão, com o número absoluto
@@ -82,6 +86,12 @@ intervalo bruto. Sem calibração, ele cobria só 62% a 74% dos casos reais, qua
 errando para cima. A calibração mede, no último ano antes do período previsto, quanto
 cada limite precisa ser alargado para errar 10% de cada lado.
 
+**Aceleração e Rt contra o atraso na subida.** A previsão chegava atrasada quando um surto
+começava. As features de aceleração e os indicadores do InfoDengue foram escolhidos, entre
+cinco combinações, só pelo backtest de 2023 e 2024. Em 2025, que ficou de fora da escolha,
+o erro geral caiu nos 4 horizontes (com 3 semanas, de 101 para 90 casos). O atraso
+diminuiu, mas não sumiu: nas semanas de subida, a previsão ainda fica abaixo do real.
+
 ## Resultados
 
 Backtest com janela expansível: para cada ano de teste (2023, 2024 e 2025), o modelo é
@@ -91,12 +101,12 @@ Erro médio absoluto (casos por semana), média dos 5 municípios, execução de
 
 | Horizonte | Ingênuo (repete a semana atual) | Média sazonal | Prophet | **LightGBM** |
 |---|---|---|---|---|
-| 1 semana | 45,7 | 174,0 | 94,7 | **38,2** |
-| 2 semanas | 76,0 | 174,0 | 102,4 | **56,2** |
-| 3 semanas | 105,9 | 174,0 | 108,5 | **74,5** |
-| 4 semanas | 137,8 | 174,0 | 113,1 | **76,7** |
+| 1 semana | 45,7 | 174,0 | 94,7 | **37,6** |
+| 2 semanas | 76,0 | 174,0 | 102,4 | **50,8** |
+| 3 semanas | 105,9 | 174,0 | 108,5 | **71,0** |
+| 4 semanas | 137,8 | 174,0 | 113,1 | **71,9** |
 
-O ganho cresce com o horizonte: em 4 semanas, o erro é 44% menor que o do baseline ingênuo.
+O ganho cresce com o horizonte: em 4 semanas, o erro é 48% menor que o do baseline ingênuo.
 
 **O Prophet perde até para "repetir a semana atual"** de 1 a 3 semanas à frente, e erra
 mais que o dobro do LightGBM com 1 semana. Ele modela tendência e sazonalidade suaves, mas
@@ -109,8 +119,8 @@ A média esconde uma exceção: em Porto Alegre, a maior série, o Prophet errou
 LightGBM com 4 semanas de antecedência em 2023 e 2025. Nos municípios menores e com 1 a 3
 semanas à frente, ele fica bem atrás.
 
-**Combinar os dois não compensou.** Testei médias ponderadas do LightGBM com o Prophet,
-escolhendo o peso só pelo backtest de 2023 e 2024. Ali, o melhor peso do Prophet foi 0%
+**Combinar os dois não compensou.** Testei médias ponderadas do LightGBM com o Prophet (na
+versão do modelo anterior às features de aceleração), escolhendo o peso só pelo backtest de 2023 e 2024. Ali, o melhor peso do Prophet foi 0%
 com 1 e 2 semanas de antecedência e 10% com 3 e 4 semanas, com ganho de cerca de 1 caso
 por semana. Em 2025, um peso de 40% a 50% teria reduzido o erro com 4 semanas de 100 para
 79 casos, mas esse peso só parece bom olhando a resposta: 2025 foi um ano em que o Prophet
@@ -119,11 +129,11 @@ acertou em Porto Alegre. Com a regra honesta, o ganho (cerca de 2% em 2023–202
 
 **Nos picos, o modelo só ganha com 4 semanas de antecedência.** Nas 10% semanas com mais
 casos, o erro do LightGBM é maior que o do ingênuo de 1 a 3 semanas à frente (por exemplo,
-123 contra 112 casos com 1 semana) e menor com 4 semanas (260 contra 294). Ele ainda tende
+117 contra 112 casos com 1 semana) e menor com 4 semanas (216 contra 294). Ele ainda tende
 a prever a desaceleração cedo demais. Para uma secretaria de saúde, esse é o erro mais caro.
 
-**Cobertura do intervalo de 80%:** 82% a 85% no total, conforme o horizonte. Em 2024, o
-ano da epidemia mais fora do padrão até então, caiu para 73% a 79%.
+**Cobertura do intervalo de 80%:** 83% a 84% no total, conforme o horizonte. Em 2024, o
+ano da epidemia mais fora do padrão até então, caiu para 75% a 77%.
 
 As métricas atualizadas ficam no app e na tabela `previsao.metricas`.
 
@@ -152,8 +162,7 @@ começou na semana de 15/11/2026.
 - O treino usa o histórico já revisado; na previsão real, as features recentes vêm do
   nowcast. Os snapshots semanais (desde 28/11/2026) vão permitir avaliar o modelo com os
   dados como eles estavam disponíveis na época, depois de alguns meses acumulados.
-- Ainda subestima picos de 1 a 3 semanas à frente. Próximas ideias: features de aceleração
-  (crescimento da semana contra o da semana anterior) ou um modelo separado para fase
-  de subida.
+- Ainda subestima picos de 1 a 3 semanas à frente, mesmo com as features de aceleração.
+  Próxima ideia: um modelo separado para a fase de subida.
 - A calibração do intervalo usa só o último ano; em anos muito atípicos, como 2024, a
   cobertura fica abaixo de 80%.

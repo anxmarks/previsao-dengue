@@ -19,6 +19,7 @@ select
     casos_est_max::double                     as casos_est_max,
     p_inc100k::double                         as incidencia_100k,
     "Rt"::double                              as rt,
+    p_rt1::double                             as prob_rt_maior_1,
     nivel::integer                            as nivel_alerta,
     pop::integer                              as populacao,
     tempmin, tempmed, tempmax,

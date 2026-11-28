@@ -34,6 +34,9 @@ jobs:
       - name: Transformação e testes (prata e ouro)
         run: dbt build --project-dir dbt --profiles-dir dbt
 
+      - name: Testes (incluindo vazamento de dados)
+        run: python -m pytest -q
+
       - name: Backtest, treino e previsão
         run: python -m pipeline.train
 

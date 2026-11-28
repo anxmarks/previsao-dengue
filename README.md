@@ -24,6 +24,7 @@ flowchart LR
 | Armazenamento | DuckDB (bronze, prata, ouro) | `data/dengue.duckdb` (gerado, fora do git) |
 | Transformação e testes | dbt Core | [dbt/](dbt/) |
 | Modelagem | LightGBM, com Prophet como comparação | [pipeline/train.py](pipeline/train.py), [pipeline/prophet_modelo.py](pipeline/prophet_modelo.py) |
+| Testes | dbt (dados) e pytest (código e vazamento) | [dbt/tests/](dbt/tests/), [tests/](tests/) |
 | Agendamento | GitHub Actions | [.github/workflows/pipeline.yml](.github/workflows/pipeline.yml) |
 | Visualização | Streamlit | [app/streamlit_app.py](app/streamlit_app.py) |
 
@@ -49,6 +50,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
 .\.venv\Scripts\python -m pipeline.extract
 .\.venv\Scripts\dbt build --project-dir dbt --profiles-dir dbt
+.\.venv\Scripts\python -m pytest
 .\.venv\Scripts\python -m pipeline.train
 .\.venv\Scripts\streamlit run app/streamlit_app.py
 ```
@@ -153,7 +155,10 @@ começou na semana de 15/11/2026.
   usa `casos` já revisado.
 - **Vazamento de dados.** Nenhuma feature usa a semana prevista: tudo é calculado até a
   semana de origem, e os alvos vêm de `lead()` no dbt. Um teste do dbt garante que as
-  semanas são contínuas, porque os lags dependem da posição das linhas.
+  semanas são contínuas, porque os lags dependem da posição das linhas. E um teste em
+  [tests/test_vazamento.py](tests/test_vazamento.py) recalcula as features com os dados
+  cortados em várias semanas e exige o mesmo resultado: se alguma feature olhasse para o
+  futuro, o valor mudaria. Ele roda toda semana, antes do treino.
 - **Anos atípicos.** 2024 e 2025 tiveram epidemias muito acima do histórico no RS
   (56 mil e 71 mil casos notificados nos 5 municípios, contra 22 mil em 2023).
 

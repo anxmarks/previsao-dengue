@@ -4,6 +4,8 @@ Quantos casos de dengue um município terá nas próximas 4 semanas? Este projet
 isso para cinco municípios do Rio Grande do Sul (Porto Alegre, Caxias do Sul, Pelotas,
 Santa Maria e Canoas), com um pipeline que roda sozinho toda semana e custo zero.
 
+**App:** [previsao-dengue-rs.streamlit.app](https://previsao-dengue-rs.streamlit.app)
+
 ## Arquitetura
 
 ```mermaid
